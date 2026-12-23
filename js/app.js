@@ -289,6 +289,16 @@
     observeOnce(els, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' }, function (el) {
       el.classList.add('in');
     });
+    // 终章兜底：万一某款手机浏览器没法让滚动锁在终章触发，只要终章几乎整屏露出来了，也把文字点亮
+    var fin = $('#scene-finale');
+    if (fin && 'IntersectionObserver' in window) {
+      var finObs = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (en.isIntersecting) { finObs.disconnect(); revealFinale(); }
+        });
+      }, { threshold: 0.9 });
+      finObs.observe(fin);
+    }
     onReduceChange(function (nowReduce) { if (nowReduce) { showAll(); } });
   }
 
@@ -383,6 +393,13 @@
       dots.forEach(function (d, i) { d.classList.toggle('active', i === idx); });
     }
 
+    // 页面已经滚到底（含 2px 容差）。手机浏览器里可视高度可能比终章那一屏的 100svh 高，
+    // 这时最后一幕的顶部永远到不了屏幕顶部，只能靠「滚到底」来触发终章的锁
+    function atPageEnd() {
+      var doc = document.documentElement;
+      var maxY = Math.max(doc.scrollHeight, body.scrollHeight) - vh();
+      return scrollY() >= maxY - 2;
+    }
     function nearEnd(idx) {
       return bottomOf(idx) - (scrollY() + vh()) <= vh() * 0.5;
     }
@@ -436,7 +453,8 @@
       for (var j = 0; j < els.length; j++) {
         var sc = SCENES[j], st = state[j];
         if (!sc.lock || st.entered) { continue; }
-        if (y >= lockAt(j) - 1) { enterLock(j); break; }
+        // 最后一幕（终章）：到不了幕顶时（手机动态工具栏）滚到底也算到达
+        if (y >= lockAt(j) - 1 || (j === els.length - 1 && atPageEnd())) { enterLock(j); break; }
       }
       updateCue();
     }
