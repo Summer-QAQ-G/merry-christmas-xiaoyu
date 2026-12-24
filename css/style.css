@@ -1546,15 +1546,17 @@ html.shot-open, html.shot-open body { overflow: hidden; }
   color: #a08968;
 }
 
-/* 先是你 · 人像展（v5）：一屏一张，独立整屏吸附滚动容器 */
+/* 先是你 · 人像展（v5）：一屏一张
+   开演前（默认）：只露出第一张当预告，自己不滚动 —— 不然落在它上面的竖划会被它吃掉，页面就卡住了；
+   播放中（.playing）：整屏覆盖层 + 整屏吸附滚动，和真实可视区严丝合缝，照片和配文一定看得全；
+   看完一轮（.done）：收起覆盖层，变回普通页面内容，不再吃掉翻页手势 */
 .exhibit {
   position: relative;
   height: 100vh;
   height: 100svh;
   max-width: 760px;
   margin: 0 auto;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
   scroll-snap-type: y mandatory;
   -webkit-overflow-scrolling: touch;
   border-radius: 14px;
@@ -1565,17 +1567,25 @@ html.shot-open, html.shot-open body { overflow: hidden; }
 .exhibit:focus-visible { box-shadow: 0 0 0 2px rgba(255, 210, 122, .55); }
 .exhibit-slide {
   position: relative;
+  box-sizing: border-box;
   height: 100%;
   margin: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 46px 14px 20px;
+  gap: 14px;
+  padding: calc(38px + var(--safe-top)) 14px calc(54px + var(--safe-bottom));
   scroll-snap-align: start;
   scroll-snap-stop: always;
 }
+/* 照片区的高度跟着照片本身的长宽比走（.has-ratio，每张的比例写在行内），配文就紧跟在照片下面；
+   照片太高时 flex-shrink 会把它压回这一屏里 —— 不再用 calc(100svh - 230px) 这种估出来的固定值，
+   再矮的屏幕（或手机工具栏滑回来时）也能把图和字一起看全 */
 .exhibit-btn {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   display: block;
   width: 100%;
   max-width: 520px;
@@ -1586,20 +1596,21 @@ html.shot-open, html.shot-open body { overflow: hidden; }
   cursor: zoom-in;
   -webkit-tap-highlight-color: transparent;
 }
+.exhibit-btn.has-ratio { flex: 0 1 auto; }
 .exhibit-btn:focus-visible { outline: none; }
 .exhibit-btn:focus-visible img { outline: 2px solid var(--gold); outline-offset: 4px; }
-.exhibit-photo { display: block; width: 100%; line-height: 0; text-align: center; }
+.exhibit-photo { position: absolute; inset: 0; display: block; line-height: 0; text-align: center; }
 .exhibit-photo img {
-  display: inline-block;
+  position: absolute;
+  inset: 0;
+  margin: auto;
   width: auto;
   height: auto;
   max-width: 100%;
-  max-height: calc(100vh - 230px);
-  max-height: calc(100svh - 230px);
+  max-height: 100%;
   border-radius: 8px;
   background: #1a2448;
   box-shadow: 0 18px 44px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 255, 255, .07);
-  vertical-align: top;
   transition: transform .35s cubic-bezier(.2, .8, .3, 1);
 }
 @media (hover: hover) {
@@ -1610,12 +1621,46 @@ html.shot-open, html.shot-open body { overflow: hidden; }
 }
 .js .exhibit-photo.pending.in:not(.loaded) img { animation: shimmer 1.7s linear infinite; }
 .js .exhibit-photo.loaded img { animation: none; background: #1a2448; }
-.exhibit-cap { margin-top: 16px; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.exhibit-cap { flex: none; margin-top: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
 .exhibit-text { font-family: var(--font-hand); font-size: clamp(1.06rem, 4.8vw, 1.3rem); line-height: 1.5; letter-spacing: .06em; color: #ffedc9; }
 .exhibit-date { font-size: .72rem; letter-spacing: .2em; color: rgba(243, 234, 217, .55); }
-.exhibit-no { position: absolute; top: 14px; right: 16px; font-family: var(--font-display); font-size: .74rem; letter-spacing: .2em; color: rgba(255, 226, 168, .4); }
-/* 人像展播放中（被锁时）：滚到头也不把滚动传给页面；底部淡淡一行提示，看完一轮解锁后换成「下滑继续」 */
-.exhibit.playing { overscroll-behavior: contain; }
+/* 第几张：右上角，但要给音乐开关让开位置（它一直浮在右上角） */
+.exhibit-no { position: absolute; top: calc(16px + var(--safe-top)); right: calc(74px + var(--safe-right)); white-space: nowrap; font-family: var(--font-display); font-size: .74rem; letter-spacing: .2em; color: rgba(255, 226, 168, .4); }
+/* 人像展播放中（被锁时）：整屏覆盖层 —— 和真实可视区严丝合缝，照片和配文一定看得全，
+   滚到头也不把滚动传给页面；底部淡淡一行提示，看完一轮解锁后换成「下滑继续」 */
+.exhibit.playing {
+  position: fixed;
+  inset: 0;
+  z-index: 38;
+  width: 100vw;
+  max-width: none;
+  height: auto;
+  margin: 0;
+  border-radius: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  /* 不透明（和夜空同一套渐变）：展览期间页面上的标题、卡片不会隐隐透出来 */
+  background: linear-gradient(180deg, #0b1537 0%, #0a1230 34%, #070d25 70%, #04081a 100%);
+}
+/* 看完一轮：覆盖层收起，人像展变回普通页面内容 —— 没有内部滚动和吸附，
+   也就不会再把往下翻页的手势吃掉，之后一路往下就是「然后是我们」 */
+.exhibit.done {
+  position: relative;
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  scroll-snap-type: none;
+  overscroll-behavior: auto;
+}
+.exhibit.done .exhibit-slide {
+  height: auto;
+  padding: 28px 14px 34px;
+  scroll-snap-align: none;
+  scroll-snap-stop: normal;
+}
+.exhibit.done .exhibit-btn { max-height: 72vh; max-height: 72svh; }
+.exhibit.done .exhibit-no { top: 4px; }
 .exhibit-hint {
   position: fixed;
   left: 50%;
