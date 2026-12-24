@@ -344,11 +344,13 @@
     function vh() { return window.innerHeight || document.documentElement.clientHeight || 1; }
     function topOf(i) { var r = els[i].getBoundingClientRect(); return r.top + scrollY(); }
     function bottomOf(i) { var r = els[i].getBoundingClientRect(); return r.bottom + scrollY(); }
-    // 被锁幕的触发位置：一般就是幕顶；「先是你」要等人像展滚到屏幕顶部才锁（幕首还有标题）
+    // 被锁幕的触发位置：一般就是幕顶；「先是你」的人像展是整屏覆盖层，不用等页面正好滚到它顶部
+    //（以前要求滚到容器顶部才开演，可容器本身满屏高、会把竖划手势全吃掉，页面根本滚不过去 —— 死锁），
+    // 现在它露出大半屏就开演
     function lockAt(i) {
       if (SCENES[i].lock === 'exhibit' && exhibitEl) {
         var r = exhibitEl.getBoundingClientRect();
-        return r.top + scrollY();
+        return r.top + scrollY() - vh() * 0.4;
       }
       return topOf(i);
     }
@@ -429,7 +431,9 @@
       st.entered = true;
       if (reduceMotion) { st.unlocked = true; updateCue(); return; }
       var t = lockAt(idx);
-      if (Math.abs(scrollY() - t) > 1) { window.scrollTo(0, t); }
+      // 人像展是整屏覆盖层，盖住的位置无所谓，不用先把页面对齐到它（省掉一次没必要的跳动）；
+      // 看完一轮收起覆盖层时，会把页面滚到当时那一张的位置
+      if (sc.lock !== 'exhibit' && Math.abs(scrollY() - t) > 1) { window.scrollTo(0, t); }
       // a fast scroll can jump past the scene top by more than half a screen, in which case
       // update() has already moved the dot to the next scene; pull it back to the scene we snapped to
       setCurrent(idx);
@@ -1019,6 +1023,11 @@
       btn.className = 'exhibit-btn';
       btn.setAttribute('data-index', String(item.index));
       btn.setAttribute('aria-label', '查看大图' + (d.caption ? '：' + d.caption : ''));
+      // 照片框按这张照片的长宽比留高度，配文就紧跟在照片下面（没有 w/h 的照片退回「占满剩余高度」）
+      if (d.w && d.h) {
+        btn.style.aspectRatio = d.w + ' / ' + d.h;
+        btn.classList.add('has-ratio');
+      }
 
       var ph = document.createElement('span');
       ph.className = 'exhibit-photo pending';
@@ -1175,22 +1184,42 @@
       clearTimeout(ex.settleTimer);
       ex.settleTimer = setTimeout(exSettle, EX_SETTLE_MS);
     }
+    // 收起整屏覆盖层：人像展变回普通页面内容（没有内部滚动和吸附，也就不会再把翻页手势吃掉）
+    function exToPageMode() {
+      if (!ex.el || ex.el.classList.contains('done')) { return; }
+      if (document.activeElement === ex.el) { try { ex.el.blur(); } catch (e) {} }
+      ex.el.classList.remove('playing');
+      ex.el.classList.add('done');
+      ex.el.removeAttribute('tabindex');
+      ex.el.scrollTop = 0;
+    }
+    // 覆盖层落回页面里：把页面滚到刚才看的那一张上，看起来就是原地留下，不会凭空跳一段
+    function exScrollToSlide(i) {
+      var slide = ex.el && ex.el.children[i];
+      if (!slide) { return; }
+      var r = slide.getBoundingClientRect();
+      var v = window.innerHeight || document.documentElement.clientHeight || 1;
+      var y = r.top + scrollY() + r.height / 2 - v / 2;
+      window.scrollTo(0, Math.max(0, Math.round(y)));
+    }
     function exComplete() {
       if (ex.done) { return; }
+      var keep = ex.cur;
       ex.done = true;
       ex.active = false;
       exClearTimers();
-      ex.el.classList.remove('playing');
       exHint(false);
-      if (document.activeElement === ex.el) { try { ex.el.blur(); } catch (e) {} }
+      // 先变回页面内容（页面高度恢复），再解锁滚动，最后把页面对到那一张上
+      exToPageMode();
       if (rhythm.unlockExhibit) { rhythm.unlockExhibit(); }
+      exScrollToSlide(keep);
     }
     function stopExhibit() {
-      if (!ex.active) { return; }
       ex.active = false;
+      ex.done = true;
       exClearTimers();
-      ex.el.classList.remove('playing');
       exHint(false);
+      exToPageMode();
     }
     function startExhibit() {
       if (!ex.el || !ex.total || ex.active || ex.done) { return; }
@@ -1199,9 +1228,11 @@
       for (var i = 0; i < ex.total; i++) { ex.seen.push(false); }
       ex.seenCount = 0;
       ex.pausedByLb = false;
-      ex.cur = exIndexAt();
       ex.el.setAttribute('data-seen', '');
+      // 先铺开整屏覆盖层，再从第 1 张开始放（开演前她可能已经手动翻过几张）
       ex.el.classList.add('playing');
+      ex.el.scrollTop = 0;
+      ex.cur = exIndexAt();
       exHint(true);
       // 键盘（方向键 / 空格 / PageDown）也能翻：把焦点交给展览容器，rhythm 的按键拦截会让路
       try { ex.el.focus({ preventScroll: true }); } catch (e) { try { ex.el.focus(); } catch (e2) {} }
@@ -1339,6 +1370,8 @@
         ex.el = exhibitEl;
         ex.hint = $('#exhibitHint');
         ex.total = total;
+        // 用户要求「减少动态效果」时不播展览，直接按普通页面内容排版（不留整屏吸附容器挡着翻页）
+        if (reduceMotion) { ex.done = true; exToPageMode(); }
         on(exhibitEl, 'scroll', exOnScroll, { passive: true });
         on(document, 'visibilitychange', function () {
           if (ex.active && !ex.done && !document.hidden) { exSettle(); }
